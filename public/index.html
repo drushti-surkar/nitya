@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nitya · Voice medicine check-ins</title>
+<meta name="description" content="Family sets up a medicine dose by voice. Nitya calls the elder at dose time and asks if they took it. The family gets a daily summary.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="css/styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23131313'/%3E%3Ccircle cx='32' cy='32' r='14' fill='%23ECEF3A'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">NITYA</div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-view="setup" role="tab">1 · Set up by voice</button>
+    <button class="tab" data-view="meds" role="tab">2 · Medicines</button>
+    <button class="tab" data-view="today" role="tab">3 · Today</button>
+    <button class="tab" data-view="settings" role="tab">Settings</button>
+  </nav>
+  <div class="clock" id="clock">--:--</div>
+</header>
+
+<div id="banner" class="banner hidden" role="alert"></div>
+<div id="nomic" class="banner warn hidden">Voice input needs Chrome or Edge (desktop or Android). You can still type below and use the buttons.</div>
+
+<main>
+  <!-- SETUP -->
+  <section class="view active" id="view-setup">
+    <div class="hero">
+      <div>
+        <p class="eyebrow">For the family</p>
+        <h1>Say the dose.<br><span class="soft">We call them.</span></h1>
+      </div>
+      <p class="lede">Tap the mic and say it the way you would tell a nurse:<br><b>“Papa, metformin 500, morning and night, after food.”</b><br>Nitya reads it back and saves only when you say <b>yes</b>.</p>
+    </div>
+
+    <div class="grid setup-grid">
+      <div class="card y">
+        <h3>Who gets the call</h3>
+        <label>Language of the call
+          <select id="elderLang"></select>
+        </label>
+        <label>Language you speak now
+          <select id="setupLang">
+            <option value="en-IN">English (India)</option>
+            <option value="hi-IN">हिन्दी · Hindi</option>
+            <option value="mr-IN">मराठी · Marathi</option>
+            <option value="gu-IN">ગુજરાતી · Gujarati</option>
+          </select>
+        </label>
+        <p class="hint">Examples: “Aai, amlodipine 5, every morning, after breakfast” · “Ba, thyroxine 50 mcg, 7 am, empty stomach” · “Dadi, telmisartan 40, raat ko, khane ke baad”.</p>
+      </div>
+
+      <div class="card d mic-card">
+        <div class="mic-row">
+          <button id="micBtn" class="mic" aria-label="Start voice setup"><span class="mic-dot"></span></button>
+          <div>
+            <p class="mic-title" id="micTitle">Tap to speak</p>
+            <p class="mic-sub" id="micSub">Nitya will ask for anything you leave out.</p>
+          </div>
+        </div>
+        <div class="convo" id="convo" aria-live="polite"></div>
+        <form id="typeForm" class="type-form">
+          <input id="typeInput" type="text" placeholder="Or type here: Papa, metformin 500, morning and night, after food" autocomplete="off">
+          <button type="submit" class="btn">Send</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card readback" id="readback">
+      <div class="rb-head">
+        <h3>Read-back</h3>
+        <p class="pill" id="rbState">Waiting for you</p>
+      </div>
+      <div class="fields">
+        <div class="field" data-f="person"><span>Person</span><b>—</b></div>
+        <div class="field" data-f="med"><span>Medicine</span><b>—</b></div>
+        <div class="field" data-f="strength"><span>Strength</span><b>—</b></div>
+        <div class="field" data-f="times"><span>Times</span><b>—</b></div>
+        <div class="field" data-f="food"><span>Food</span><b>—</b></div>
+      </div>
+      <div class="rb-actions hidden" id="rbActions">
+        <p class="hint">No microphone? Use the buttons. With a microphone, say “yes” or “no”.</p>
+        <button class="btn k" id="rbYes">Yes, save</button>
+        <button class="btn" id="rbNo">No, start again</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- MEDICINES -->
+  <section class="view" id="view-meds">
+    <div class="hero">
+      <div>
+        <p class="eyebrow">Saved doses</p>
+        <h1>Medicines</h1>
+      </div>
+      <p class="lede">Each dose time is a phone call. Keep this tab open: the call rings here at the set time. Use <b>Call now</b> to try it.</p>
+    </div>
+    <div id="medList" class="grid med-grid"></div>
+  </section>
+
+  <!-- TODAY -->
+  <section class="view" id="view-today">
+    <div class="hero">
+      <div>
+        <p class="eyebrow">For the family</p>
+        <h1>Today</h1>
+      </div>
+      <div class="summary-actions">
+        <button class="btn k" id="readSummary">Read summary aloud</button>
+        <button class="btn" id="copySummary">Copy for WhatsApp</button>
+      </div>
+    </div>
+    <div class="card y summary" id="summaryText"></div>
+    <div id="todayList" class="today-list"></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="view" id="view-settings">
+    <div class="hero">
+      <div>
+        <p class="eyebrow">Prototype</p>
+        <h1>Settings</h1>
+      </div>
+      <p class="lede">Everything is stored in this browser only. No account, no server, no keys.</p>
+    </div>
+    <div class="grid settings-grid">
+      <div class="card">
+        <h3>Demo mode</h3>
+        <label class="check"><input type="checkbox" id="demoMode"> Retry after 1 minute instead of 10, ring for 20 seconds</label>
+        <label>Calls before marking a dose missed
+          <select id="maxAttempts"><option>1</option><option selected>2</option><option>3</option></select>
+        </label>
+      </div>
+      <div class="card">
+        <h3>Data</h3>
+        <p class="hint">Load two sample doses to try the flow, or clear everything.</p>
+        <div class="row"><button class="btn k" id="loadSample">Load sample</button><button class="btn" id="resetAll">Clear all data</button></div>
+      </div>
+      <div class="card d">
+        <h3>How it works</h3>
+        <p class="hint light">Speech recognition and the voice use your browser’s built-in Web Speech API. Parsing and the safety rules run on this device. Real phone calls (Exotel or Twilio) come in the next round; in this prototype the call rings in this tab.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- CALL SCREEN -->
+<div id="call" class="call hidden" role="dialog" aria-modal="true" aria-labelledby="callName">
+  <div class="phone">
+    <p class="call-status" id="callStatus">Incoming call · Nitya</p>
+    <div class="avatar" id="callAvatar"></div>
+    <p class="call-name" id="callName">Papa</p>
+    <p class="call-med" id="callMed">Metformin 500 mg · 8 AM</p>
+    <div class="bubbles" id="callBubbles"></div>
+    <div class="call-actions" id="callRinging">
+      <button class="round decline" id="declineBtn" aria-label="Decline">✕</button>
+      <button class="round answer" id="answerBtn" aria-label="Answer">✓</button>
+    </div>
+    <div class="call-actions hidden" id="callManual">
+      <button class="btn y" data-ans="yes">Yes, taken</button>
+      <button class="btn l" data-ans="no">Not taken</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/meds.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/parser.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
