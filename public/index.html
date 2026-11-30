@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nitya · Voice medicine check-ins</title>
-<meta name="description" content="Family sets up a medicine dose by voice. Nitya calls the elder at dose time and asks if they took it. The family gets a daily summary.">
+<meta name="description" content="Nitya calls an older parent at dose time in their own language, asks if they took their medicine and, if not, why. The family gets the answer, refill alerts and a 7-day report for the doctor.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="css/styles.css">
@@ -33,7 +33,7 @@
         <p class="eyebrow">For the family</p>
         <h1>Say the dose.<br><span class="soft">We call them.</span></h1>
       </div>
-      <p class="lede">Tap the mic and say it the way you would tell a nurse:<br><b>“Papa, metformin 500, morning and night, after food.”</b><br>Nitya reads it back and saves only when you say <b>yes</b>.</p>
+      <p class="lede">Not another reminder. Nitya calls at dose time, asks if it was taken, and if not, asks <b>why</b>: ran out, forgot, or unwell. You get the answer, not a guess.<br><br>Tap the mic and say: <b>“Papa, metformin 500, morning and night, after food.”</b> Nitya reads it back and saves only when you say <b>yes</b>.</p>
     </div>
 
     <div class="grid setup-grid">
@@ -106,15 +106,23 @@
     <div class="hero">
       <div>
         <p class="eyebrow">For the family</p>
-        <h1>Today</h1>
+        <h1>Did they<br><span class="soft">take it?</span></h1>
       </div>
       <div class="summary-actions">
         <button class="btn k" id="readSummary">Read summary aloud</button>
         <button class="btn" id="copySummary">Copy for WhatsApp</button>
       </div>
     </div>
+    <div class="stats" id="stats"></div>
     <div class="card y summary" id="summaryText"></div>
     <div id="todayList" class="today-list"></div>
+    <div class="card report-card" id="report">
+      <div class="rb-head">
+        <div><h3>7-day report for the doctor</h3><p class="hint" id="reportNote"></p></div>
+        <button class="btn k" id="printReport">Print or save as PDF</button>
+      </div>
+      <div class="report-wrap" id="reportTable"></div>
+    </div>
   </section>
 
   <!-- SETTINGS -->
@@ -136,7 +144,7 @@
       </div>
       <div class="card">
         <h3>Data</h3>
-        <p class="hint">Load two sample doses to try the flow, or clear everything.</p>
+        <p class="hint">Load three sample doses with a week of sample history, or clear everything.</p>
         <div class="row"><button class="btn k" id="loadSample">Load sample</button><button class="btn" id="resetAll">Clear all data</button></div>
       </div>
       <div class="card d">

@@ -137,7 +137,7 @@
       { id: uid(), person: "Aai", med: "Amlodipine", strength: 5, unit: "mg", times: ["09:00"], food: "after", lang: "mr-IN", created },
       { id: uid(), person: "Ba", med: "Thyroxine", strength: 50, unit: "mcg", times: ["07:00"], food: "before", lang: "gu-IN", created },
     );
-    save(); showView("meds"); showBanner("Sample medicines loaded. Press “Call now” on any time to try a call.");
+    seedHistory(); showView("meds"); showBanner("Sample medicines loaded. Press “Call now” on any time to try a call.");
   };
 
   // ---------- setup conversation ----------
@@ -408,9 +408,30 @@
       record(key, { status: "taken", heard });
       callBubble("app", L.thanks); await speak(L.thanks, dose.lang);
     } else if (result === "no") {
-      record(key, { status: "nottaken", heard });
-      const t = fill(L.remind, vars); callBubble("app", t); await speak(t, dose.lang);
-      alertFamily(`${dose.person} said they have not taken ${dose.med} (${P.fmtTime(active.time)}).`);
+      // Ask why, so the family gets something they can act on.
+      const W = window.WHY[dose.lang] || window.WHY["en-IN"];
+      callBubble("app", W.ask); await speak(W.ask, dose.lang);
+      let reason = "other", why = "";
+      if (SR && micOK) {
+        $("#callStatus").textContent = "Listening…";
+        const alts = await listen(dose.lang, 8000, (live) => { $("#callStatus").textContent = live ? "“" + live + "”" : "Listening…"; });
+        why = (alts && alts[0]) || "";
+        if (why) callBubble("user", why);
+        reason = window.classifyReason(alts || []);
+      }
+      const when = P.fmtTime(active.time);
+      const reply = reason === "other" ? fill(L.remind, vars) : fill(W[reason], vars);
+      callBubble("app", reply); await speak(reply, dose.lang);
+      if (reason === "forgot") {
+        const wait = state.settings.demo ? 60e3 : 900e3;
+        record(key, { status: "recheck", heard, why, reason, nextRetry: Date.now() + wait });
+        alertFamily(`${dose.person} forgot ${dose.med} (${when}). Nitya will check again in ${state.settings.demo ? "1 minute" : "15 minutes"}.`, "info");
+      } else {
+        record(key, { status: "nottaken", heard, why, reason });
+        if (reason === "out") alertFamily(`Refill needed: ${dose.person} has run out of ${dose.med}. Missed the ${when} dose.`, "refill");
+        else if (reason === "unwell") alertFamily(`Urgent: ${dose.person} skipped ${dose.med} (${when}) and is not feeling well. Please call now.`, "urgent");
+        else alertFamily(`${dose.person} said they have not taken ${dose.med} (${when}).`);
+      }
     } else {
       record(key, { status: "unclear", heard });
       callBubble("app", L.noted); await speak(L.noted, dose.lang);
@@ -425,8 +446,8 @@
     save();
   }
 
-  function alertFamily(text) {
-    state.alerts.unshift({ at: Date.now(), text, day: dayKey() });
+  function alertFamily(text, kind = "alert") {
+    state.alerts.unshift({ at: Date.now(), text, kind, day: dayKey() });
     state.alerts = state.alerts.slice(0, 50);
     save();
     showBanner("Family alert: " + text, true);
@@ -446,7 +467,7 @@
         if (!e) {
           const scheduledAt = startOfDay + due * 60000;
           if (nowMin >= due && nowMin < due + 30 && d.created < scheduledAt) return startCall(d, t, 1);
-        } else if (e.status === "noanswer" && e.nextRetry && Date.now() >= e.nextRetry) {
+        } else if ((e.status === "noanswer" || e.status === "recheck") && e.nextRetry && Date.now() >= e.nextRetry) {
           return startCall(d, t, (e.attempts || 1) + 1);
         } else if (e.status === "ringing" && Date.now() - e.at > 120000) {
           record(logKey(d.id, t), { status: "noanswer", nextRetry: Date.now() }); // page was closed mid-call
@@ -482,21 +503,57 @@
       const [id, t] = b.dataset.call.split("|");
       const d = state.doses.find((x) => x.id === id);
       const e = state.log[logKey(id, t)];
-      const attempt = e && ["noanswer"].includes(e.status) ? (e.attempts || 1) + 1 : 1;
+      const attempt = e && ["noanswer", "recheck"].includes(e.status) ? (e.attempts || 1) + 1 : 1;
       startCall(d, t, attempt);
     }));
   }
+
+  const hhmm = (ms) => `${pad(new Date(ms).getHours())}:${pad(new Date(ms).getMinutes())}`;
 
   function statusText(e, t) {
     if (!e) return toMin(t) <= new Date().getHours() * 60 + new Date().getMinutes() ? "Not called" : "Upcoming";
     return {
       ringing: "Ringing",
       taken: "Taken",
-      nottaken: "Not taken",
+      nottaken: "Not taken" + (e.reason && e.reason !== "other" ? " · " + window.REASON_TEXT[e.reason] : ""),
+      recheck: "Forgot · checking again " + (e.nextRetry ? hhmm(e.nextRetry) : "soon"),
       unclear: "Unclear answer",
-      noanswer: "No answer, retry at " + (e.nextRetry ? `${pad(new Date(e.nextRetry).getHours())}:${pad(new Date(e.nextRetry).getMinutes())}` : "soon"),
+      noanswer: "No answer, retry at " + (e.nextRetry ? hhmm(e.nextRetry) : "soon"),
       missed: "Missed",
     }[e.status] || e.status;
+  }
+
+  // ---------- adherence data ----------
+  const RESOLVED = ["taken", "nottaken", "missed", "unclear"];
+  const lastDays = (n) => Array.from({ length: n }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - (n - 1 - i)); return d; });
+
+  function weekStats() {
+    let taken = 0, resolved = 0, refills = 0, unwell = 0, missedCalls = 0;
+    const days = lastDays(7).map(dayKey);
+    for (const [k, e] of Object.entries(state.log)) {
+      if (!days.includes(k.split("|")[0])) continue;
+      if (RESOLVED.includes(e.status)) { resolved++; if (e.status === "taken") taken++; }
+      if (e.reason === "out") refills++;
+      if (e.reason === "unwell") unwell++;
+      if (e.status === "missed") missedCalls++;
+    }
+    return { pct: resolved ? Math.round((taken / resolved) * 100) : null, taken, resolved, refills, unwell, missedCalls };
+  }
+
+  // Six days of sample history, so the weekly numbers and the doctor report have something to show.
+  function seedHistory() {
+    const pattern = ["taken", "taken", "taken", "missed", "taken", "nottaken", "taken", "taken", "unclear", "taken", "taken", "taken"];
+    let i = 0;
+    for (const d of lastDays(7).slice(0, 6)) {
+      for (const dose of state.doses) for (const t of dose.times) {
+        const k = logKey(dose.id, t, dayKey(d));
+        if (state.log[k]) continue;
+        const status = pattern[i++ % pattern.length];
+        state.log[k] = { status, attempts: status === "missed" ? 2 : 1, at: d.getTime(), sample: true,
+          reason: status === "nottaken" ? (i % 2 ? "out" : "forgot") : undefined };
+      }
+    }
+    save();
   }
 
   // ---------- today view ----------
@@ -510,32 +567,71 @@
     const rows = rowsToday();
     if (!rows.length) return "No medicines set up yet.";
     const taken = rows.filter((r) => r.e && r.e.status === "taken").length;
+    const w = weekStats();
     const lines = [`Nitya summary for ${new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}: ${taken} of ${rows.length} doses confirmed taken.`];
     for (const r of rows) {
       const who = `${r.d.person}, ${r.d.med} ${r.d.strength} ${r.d.unit} at ${P.fmtTime(r.t)}`;
       if (!r.e) continue;
-      if (r.e.status === "nottaken") lines.push(`Not taken: ${who}.`);
+      if (r.e.status === "nottaken" && r.e.reason === "out") lines.push(`Refill needed: ${who}. Medicine has run out.`);
+      else if (r.e.status === "nottaken" && r.e.reason === "unwell") lines.push(`Urgent: ${who} was skipped because they are not feeling well.`);
+      else if (r.e.status === "nottaken") lines.push(`Not taken: ${who}.`);
+      if (r.e.status === "recheck") lines.push(`Forgot, checking again: ${who}.`);
       if (r.e.status === "missed") lines.push(`No answer after ${r.e.attempts} calls: ${who}.`);
       if (r.e.status === "unclear") lines.push(`Answer unclear: ${who}.`);
     }
+    if (w.pct != null) lines.push(`Last 7 days: ${w.pct}% of doses confirmed taken.`);
     const upcoming = rows.filter((r) => !r.e && toMin(r.t) > new Date().getHours() * 60 + new Date().getMinutes()).length;
     if (upcoming) lines.push(`${upcoming} dose${upcoming > 1 ? "s" : ""} still to come today.`);
     return lines.join("\n");
   }
 
+  function renderStats() {
+    const w = weekStats();
+    const rows = rowsToday();
+    const takenToday = rows.filter((r) => r.e && r.e.status === "taken").length;
+    $("#stats").innerHTML = `
+      <div class="stat y"><b>${w.pct != null ? w.pct + "%" : "—"}</b><span>doses confirmed taken, last 7 days</span></div>
+      <div class="stat"><b>${takenToday}/${rows.length}</b><span>taken today</span></div>
+      <div class="stat"><b>${w.refills}</b><span>refills needed (“medicine ran out”)</span></div>
+      <div class="stat d"><b>${w.unwell + w.missedCalls}</b><span>needs a call: unwell or missed</span></div>`;
+  }
+
+  function renderReport() {
+    const days = lastDays(7);
+    const sym = { taken: "Taken", nottaken: "No", missed: "Missed", unclear: "?", recheck: "Later", noanswer: "…", ringing: "…" };
+    const head = days.map((d) => `<th>${d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric" })}</th>`).join("");
+    const body = [];
+    for (const dose of state.doses) for (const t of dose.times) {
+      let taken = 0, resolved = 0;
+      const cells = days.map((d) => {
+        const e = state.log[logKey(dose.id, t, dayKey(d))];
+        if (e && RESOLVED.includes(e.status)) { resolved++; if (e.status === "taken") taken++; }
+        const why = e && e.reason && e.reason !== "other" ? `<small>${window.REASON_TEXT[e.reason]}</small>` : "";
+        return `<td class="c ${e ? e.status : "none"}">${e ? sym[e.status] || "—" : "—"}${why}</td>`;
+      }).join("");
+      body.push(`<tr><td class="who"><b>${esc(dose.person)}</b> · ${esc(dose.med)} ${dose.strength} ${esc(dose.unit)}<br><small>${P.fmtTime(t)}, ${esc(P.FOOD_TEXT[dose.food] || "")}</small></td>${cells}<td class="pct">${resolved ? Math.round((taken / resolved) * 100) + "%" : "—"}</td></tr>`);
+    }
+    $("#reportTable").innerHTML = `<table class="report"><tr><th>Medicine</th>${head}<th>Taken</th></tr>${body.join("")}</table>`;
+    $("#reportNote").textContent = Object.values(state.log).some((e) => e.sample)
+      ? "Includes sample history for the demo. Show this to the doctor at the next visit."
+      : "Show this to the doctor at the next visit.";
+  }
+
   function renderToday() {
     const rows = rowsToday();
+    renderStats();
+    renderReport();
     $("#summaryText").innerHTML = summaryText().split("\n").map((l, i) => i ? `<p>${esc(l)}</p>` : `<p class="lead">${esc(l)}</p>`).join("");
     $("#todayList").innerHTML = rows.length ? rows.map((r) => `
       <div class="trow">
         <b class="ttime">${P.fmtTime(r.t)}</b>
         <span>${esc(r.d.person)}</span>
         <span>${esc(r.d.med)} ${r.d.strength} ${esc(r.d.unit)}</span>
-        <span class="chip ${r.e ? r.e.status : "pending"}">${statusText(r.e, r.t)}</span>
-        <span class="heard">${r.e && r.e.heard ? "Heard: “" + esc(r.e.heard) + "”" : ""}</span>
+        <span class="chip ${r.e ? r.e.status : "pending"} ${r.e && r.e.reason ? "r-" + r.e.reason : ""}">${statusText(r.e, r.t)}</span>
+        <span class="heard">${r.e && r.e.heard ? "Heard: “" + esc(r.e.heard) + (r.e.why ? " … " + esc(r.e.why) : "") + "”" : ""}</span>
       </div>`).join("") : "";
     const alerts = state.alerts.filter((a) => a.day === dayKey());
-    if (alerts.length) $("#todayList").insertAdjacentHTML("beforeend", `<div class="card d alerts"><h3>Family alerts today</h3>${alerts.map((a) => `<p>${new Date(a.at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })} · ${esc(a.text)}</p>`).join("")}</div>`);
+    if (alerts.length) $("#todayList").insertAdjacentHTML("beforeend", `<div class="card d alerts"><h3>Family alerts today</h3>${alerts.map((a) => `<p class="${a.kind || ""}">${new Date(a.at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })} · ${esc(a.text)}</p>`).join("")}</div>`);
   }
 
   $("#readSummary").onclick = () => speak(summaryText().replace(/\n/g, " "), "en-IN");
@@ -543,9 +639,11 @@
     try { await navigator.clipboard.writeText(summaryText()); showBanner("Summary copied. Paste it into WhatsApp."); }
     catch { showBanner("Could not copy. Select the summary text and copy it.", true); }
   };
+  $("#printReport").onclick = () => window.print();
 
   // Expose for quick testing in the console.
-  window.Nitya = { state: () => state, startCall, parse: P.parse };
+  window.Nitya = { state: () => state, startCall, parse: P.parse, seedHistory: () => { seedHistory(); renderToday(); } };
+  window.__seedHistory = seedHistory;
   renderDraft();
   renderMeds();
   renderToday();

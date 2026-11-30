@@ -47,6 +47,51 @@ window.LANGS = {
   },
 };
 
+// When the elder says "no", Nitya asks why, so the family gets a reason they can act on.
+window.WHY = {
+  "en-IN": {
+    ask: "Okay. Why not? Did the medicine run out, did you forget, or are you not feeling well?",
+    out: "Okay. I will ask your family to bring more {med}.",
+    forgot: "Please take it now. I will check again in a few minutes.",
+    unwell: "Take care. I am telling your family right away. If it is serious, please call 108.",
+  },
+  "hi-IN": {
+    ask: "ठीक है। क्यों नहीं ली? दवा खत्म हो गई, भूल गए, या तबीयत ठीक नहीं?",
+    out: "ठीक है। मैं परिवार को {med} लाने को बोल दूँगा।",
+    forgot: "कृपया अभी ले लीजिए। मैं थोड़ी देर में फिर पूछूँगा।",
+    unwell: "अपना ध्यान रखिए। मैं अभी परिवार को बताता हूँ। ज़्यादा तकलीफ़ हो तो 108 पर फ़ोन कीजिए।",
+  },
+  "mr-IN": {
+    ask: "ठीक आहे. का नाही घेतली? औषध संपले, विसरलात, की बरं वाटत नाही?",
+    out: "ठीक आहे. मी घरच्यांना {med} आणायला सांगतो.",
+    forgot: "कृपया आता घ्या. मी थोड्या वेळाने पुन्हा विचारतो.",
+    unwell: "काळजी घ्या. मी आत्ता घरच्यांना कळवतो. जास्त त्रास असेल तर 108 ला फोन करा.",
+  },
+  "gu-IN": {
+    ask: "બરાબર. કેમ ન લીધી? દવા ખતમ થઈ ગઈ, ભૂલી ગયા, કે તબિયત સારી નથી?",
+    out: "બરાબર. હું પરિવારને {med} લાવવા કહીશ.",
+    forgot: "કૃપા કરીને હમણાં લો. હું થોડી વારમાં ફરી પૂછીશ.",
+    unwell: "ધ્યાન રાખજો. હું હમણાં પરિવારને જણાવું છું. વધુ તકલીફ હોય તો 108 પર ફોન કરો.",
+  },
+};
+
+const REASON_WORDS = {
+  unwell: ["unwell", "sick", "dizzy", "vomit", "side effect", "pain", "not feeling", "tabiyat", "tabiyet", "तबीयत", "तबियत", "chakkar", "चक्कर", "ulti", "उल्टी", "दर्द", "bara nahi", "बरं नाही", "बरे नाही", "त्रास", "તબિયત", "ચક્કર", "ઉલટી", "દુખાવો"],
+  out: ["finished", "ran out", "run out", "over", "no stock", "khatam", "khatm", "खत्म", "ख़त्म", "संपली", "संपले", "संपलं", "sampli", "sampla", "ખતમ", "પૂરી થઈ", "nahi bachi", "नहीं बची"],
+  forgot: ["forgot", "forget", "bhool", "bhul", "भूल", "विसर", "visar", "ભૂલ", "later", "baad mein", "बाद में", "नंतर"],
+};
+
+// Returns "unwell", "out", "forgot" or "other". Unwell is checked first because it is the most urgent.
+window.classifyReason = function (alternatives) {
+  const texts = alternatives.map((t) => " " + t.toLowerCase().replace(/[.,!?।]/g, " ") + " ");
+  for (const reason of ["unwell", "out", "forgot"]) {
+    if (texts.some((t) => REASON_WORDS[reason].some((w) => t.includes(w)))) return reason;
+  }
+  return "other";
+};
+
+window.REASON_TEXT = { out: "ran out", forgot: "forgot", unwell: "not feeling well", other: "no reason given" };
+
 window.fill = function (template, vars) {
   return template.replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? vars[k] : ""));
 };
